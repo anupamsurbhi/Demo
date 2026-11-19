@@ -1,0 +1,5 @@
+# Empty means discover projects visible to the application identity.
+project_ids: []
+project_cache_seconds: 300
+request_timeout_seconds: 30
+max_pages: 10
