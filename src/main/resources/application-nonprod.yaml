@@ -1,0 +1,6 @@
+# Requires HTTPS at a trusted reverse proxy.
+server:
+  servlet:
+    session:
+      cookie:
+        secure: true

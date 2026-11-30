@@ -1,10 +1,14 @@
-FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8080 APP_ENV=local
+FROM maven:3.9.9-eclipse-temurin-21 AS build
+WORKDIR /src
+COPY pom.xml ./
+COPY frontend ./frontend
+COPY src ./src
+RUN mvn -B clean package
+
+FROM eclipse-temurin:21-jre
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home appuser
-COPY app ./app
-COPY config ./config
-USER appuser
+RUN groupadd --system app && useradd --system --gid app app
+COPY --from=build /src/target/gcp-explorer-1.0.0-SNAPSHOT.jar /app/app.jar
+USER app
 EXPOSE 8080
-CMD exec gunicorn --bind 0.0.0.0:${PORT} --workers 2 --threads 4 --timeout 180 app.main:app
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

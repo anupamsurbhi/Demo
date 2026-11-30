@@ -1,0 +1,6 @@
+# Local HTTP development. OAuth redirect: http://localhost:8080/login/oauth2/code/google
+server:
+  servlet:
+    session:
+      cookie:
+        secure: false

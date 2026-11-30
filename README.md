@@ -1,86 +1,93 @@
-# Dataflow Explorer
+# GCP Explorer
 
-A read-only developer dashboard for Dataflow across Google Cloud projects. Select a project, filter jobs by name, ID, status or region, then inspect warning and error messages, Cloud Logging errors, job configuration, metrics and execution details. The app displays API errors per section so missing permissions or unavailable diagnostics do not hide other data. Error messages and logs are evidence to investigate; they do not always establish the root cause.
+A single Spring Boot application (Java 21, Maven, Lombok) serving an embedded React UI. Users sign in with Google, choose a project and explore Dataflow, Spanner and BigQuery using **their own Google identity and permissions**. Google OAuth access tokens stay on the server in the user's HTTP session; the browser never receives them. The app does not use a service account to access the user's Google Cloud resources.
 
 ```mermaid
 flowchart LR
-    U[Developer browser] -->|HTTPS| A[Python web app and static UI]
-    A -->|Application Default Credentials| I[Local user credentials or attached service account]
-    A --> P[Resource Manager API: project discovery]
-    A --> D[Dataflow API: jobs, messages, metrics, execution details]
-    A --> L[Cloud Logging API: error entries]
-    I -. authorizes .-> P
-    I -. authorizes .-> D
-    I -. authorizes .-> L
+    U[Developer browser] -->|HTTPS session + CSRF| A[Spring Boot JAR / Docker container]
+    A -->|Serves embedded React| U
+    A <-->|OAuth 2.0 / OpenID Connect| G[Google sign-in]
+    A -->|User access token| R[Cloud Resource Manager]
+    A -->|User access token| D[Dataflow + Cloud Logging]
+    A -->|User access token| S[Spanner]
+    A -->|User access token| B[BigQuery]
 ```
 
-## Authentication and access
+For a file-by-file explanation of the backend, frontend, and build, see [CODE_GUIDE.md](CODE_GUIDE.md).
 
-The backend uses [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials). Locally run `gcloud auth application-default login`; `gcloud auth login` alone does not configure ADC. On Cloud Run, attach a user-managed service account to the service; the runtime automatically supplies credentials. The service account is the Google Cloud principal (there is no separate service-principal secret). Avoid service account keys. The identity used by the app is separate from the Dataflow worker service account.
+## Features and boundaries
 
-Grant the app identity access in **each monitored project**, for example `roles/dataflow.viewer` and `roles/logging.viewer`. Private or restricted logs can need additional permissions. Project discovery requires permission to list projects at the appropriate resource hierarchy level; alternatively configure an explicit `PROJECT_IDS` allowlist, which avoids discovery. Enabling APIs and granting IAM roles require an administrator. Enable Dataflow and Cloud Logging APIs in monitored projects, and Cloud Resource Manager API in the relevant quota project when using discovery. See [Dataflow access control](https://cloud.google.com/dataflow/docs/concepts/access-control) and [Cloud Logging access control](https://cloud.google.com/logging/docs/access-control).
+- **Projects:** lists active projects discoverable by the signed-in user and checks project-level permissions for each module. A project is shown only if at least one checked permission is granted. Discovery is limited to `MAX_PROJECT_PAGES` pages, with a UI warning when reached. Resource Manager project visibility and project-level IAM checks do **not** capture every possible dataset- or database-only grant. A user with access only to a child resource, or without project discovery permission, can therefore have access that this picker cannot discover. Conditional policies can also affect the result. Google APIs enforce the actual permissions for every request; the picker is not an authorization boundary.
+- **Dataflow:** paginated jobs across regions, filtering of loaded jobs, and details, warning/error messages, metrics, execution details, and error logs. Diagnostic sections can fail independently; their errors are displayed. Job messages and logs are diagnostic evidence, not a guaranteed root cause. The detail view shows the first 100 messages and error logs; consult Google Cloud for additional pages, excluded or routed logs, and more diagnostics.
+- **Spanner:** select an instance and database and execute SQL in a **read-only** transaction. The first 100 instances and databases are shown; a warning appears if more are available. The API may reject particularly large single-response query results; use a SQL `LIMIT` to keep results manageable. The app displays at most `MAX_QUERY_ROWS` rows and indicates truncation.
+- **BigQuery:** run GoogleSQL in a selected location and view result pages. Queries can incur charges and can modify data when the signed-in user has permission; the app does not restrict statements to SELECT. `BIGQUERY_MAXIMUM_BYTES_BILLED` is sent as a query guardrail, subject to BigQuery's semantics. If a query is still running after the UI polling window, its job ID is displayed for investigation in Cloud Console; do not blindly resubmit it. BigQuery's job and dataset permissions apply.
+- **CSV:** downloads the **currently displayed page** only. More rows are flagged, and BigQuery has a Next page button. Structured values are serialized as JSON; spreadsheet formula prefixes are escaped. CSV is created in the browser and is not stored by the app.
 
-**Access boundary:** every browser user sees data available to the app identity. This application does not implement per-user authorization. Deploy it behind an authenticated, appropriately restricted access layer (for example Cloud Run IAM with an authenticated proxy or Identity-Aware Proxy where supported); do not make the service public. Job configuration and logs can contain sensitive information. Configure `PROJECT_IDS` to restrict the app to approved projects; an empty list allows all discoverable projects. Dataflow, Logging, and Resource Manager IAM still apply.
+## Prerequisites and Google OAuth setup
 
-## Run locally
-
-Requirements: Python 3.10+, Google Cloud CLI, and access to the target projects.
+1. Install JDK 21 and Maven 3.9+. Maven downloads the pinned Node.js version and builds the UI automatically. Docker is optional.
+2. Create or select a Google Cloud project for the OAuth application. Configure the OAuth consent screen, audience, and test users as appropriate. Create a **Web application** OAuth client. Add `http://localhost:8080/login/oauth2/code/google` as an authorized redirect URI for local use; add the exact HTTPS URI for each deployed environment, such as `https://explorer.example.com/login/oauth2/code/google`.
+3. The application requests OpenID profile/email plus the Google Cloud `cloud-platform` OAuth scope so users can access the APIs with their own grants. This broad scope can require consent-screen verification or organization administrator approval; OAuth consent does not grant IAM permissions. Configure the intended audience and follow your organization's OAuth policies. For external apps in testing, Google may limit test users and refresh-token lifetime. No Google client secret or user token belongs in Git.
+4. Enable **Cloud Resource Manager**, **Dataflow**, **Cloud Logging**, **Cloud Spanner**, and **BigQuery** APIs in the relevant Google Cloud projects as required by your organization and service usage/quota setup. Users need the corresponding IAM permissions on target projects and resources. Examples include `roles/dataflow.viewer` and `roles/logging.viewer`; Spanner users need permissions to list instances/databases, create sessions, and read their database; BigQuery users need `bigquery.jobs.create` in the billing project and data permissions on queried datasets. Grant the least privilege needed; role examples are not substitutes for access review.
+5. Export the OAuth client settings before starting:
 
 ```bash
-gcloud auth application-default login
-# If required for quota/billing:
-gcloud auth application-default set-quota-project YOUR_QUOTA_PROJECT
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-export APP_ENV=local
-# Optional: limit the projects shown and accessed
-export PROJECT_IDS=project-one,project-two
-flask --app app.main run --port 8080
+export GOOGLE_CLIENT_ID='your-client-id.apps.googleusercontent.com'
+export GOOGLE_CLIENT_SECRET='your-client-secret'
 ```
 
-Open http://localhost:8080. Project discovery lists projects visible through Resource Manager, which can differ from the projects on which a user has access to individual resources. Use `PROJECT_IDS` if discovery does not list a project; it does not grant access. Click Refresh to reload jobs. Google API calls may incur standard charges.
+The login uses the authorization-code flow and requests offline access for refresh tokens. Google may not return another refresh token on repeated consent; if a session expires and refreshing is unavailable, sign in again. Protect deployed OAuth secrets using your platform's secret manager.
 
-## Configuration
-
-`APP_ENV` selects `config/application-{APP_ENV}.yaml` (`local`, `nonprod`, or `prod`). `APP_CONFIG` can instead specify an absolute YAML file path. Environment variable `PROJECT_IDS`, when present, overrides `project_ids` with a comma-separated allowlist. The YAML also controls `project_cache_seconds`, `request_timeout_seconds`, and `max_pages`; pagination is bounded, and the UI reports when a result reaches the limit. Project discovery is cached per worker. Restart the service to pick up changed YAML or environment variables. Never store credentials in these files.
-
-## Container and Cloud Run
-
-Build one image and promote the same image digest between environments; use environment variables and separate service accounts for each environment.
+## Build and run the executable JAR
 
 ```bash
-docker build -t dataflow-explorer:local .
-# Mount local ADC read-only, and pass its path into the container.
+mvn clean verify
+java -jar target/gcp-explorer-1.0.0-SNAPSHOT.jar
+```
+
+Open [http://localhost:8080](http://localhost:8080); unauthenticated requests redirect to Google sign-in. Spring Boot serves the React build from the same JAR and port. The Maven build downloads Node/npm, runs `npm ci`, builds React, runs tests, and creates the JAR. Swagger UI is at [http://localhost:8080/swagger-ui/index.html](http://localhost:8080/swagger-ui/index.html) after login; OpenAPI JSON is at `/v3/api-docs`. API POSTs require the session's CSRF token from `GET /api/session` in the returned header; Swagger UI must be supplied that token for POST operations.
+
+Configuration is in `src/main/resources/application.yaml` and can be overridden with environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | required | Environment-specific OAuth client credentials |
+| `PORT` | `8080` | HTTP port |
+| `SPRING_PROFILES_ACTIVE` | none | Optional Spring profile such as `nonprod` or `prod` |
+| `MAX_PROJECT_PAGES` | `10` | Maximum Resource Manager project pages to inspect |
+| `MAX_QUERY_ROWS` | `1000` | Maximum displayed rows per result page |
+| `BIGQUERY_MAXIMUM_BYTES_BILLED` | `1000000000` | BigQuery query bytes-billed limit |
+
+Built-in `application-local.yaml`, `application-nonprod.yaml`, and `application-prod.yaml` profiles set the session cookie for each environment. Activate the matching profile and override settings with external configuration using Spring Boot's standard configuration locations as needed. Use HTTPS and set `SERVER_SERVLET_SESSION_COOKIE_SECURE=true` in deployed environments. Reverse proxies must be trusted and configured to sanitize forwarded headers; the application uses forwarded headers to construct OAuth redirect URLs.
+
+## Docker and Artifactory
+
+The multi-stage Dockerfile builds the same JAR and runs it as a non-root user. Build and test locally:
+
+```bash
+docker build -t gcp-explorer:1.0.0 .
 docker run --rm -p 8080:8080 \
-  -v "$HOME/.config/gcloud/application_default_credentials.json:/tmp/adc.json:ro" \
-  -e GOOGLE_APPLICATION_CREDENTIALS=/tmp/adc.json \
-  -e PROJECT_IDS=project-one,project-two dataflow-explorer:local
+  -e GOOGLE_CLIENT_ID -e GOOGLE_CLIENT_SECRET \
+  gcp-explorer:1.0.0
 ```
 
-The following example creates an identity and grants roles to one monitored project. Repeat role grants for each target project, and use distinct service accounts for nonprod and prod. Replace placeholders; the deploying user needs permissions to create the account, grant roles, and deploy Cloud Run.
+Replace the example registry, repository, and tag with your JFrog Artifactory Docker repository values. Authenticate using your organization's approved token flow; do not put credentials into a Dockerfile or commit them.
 
 ```bash
-export HOST_PROJECT=your-host-project
-export TARGET_PROJECT=your-monitored-project
-export REGION=us-central1
-export SA=dataflow-explorer
-export IMAGE=us-central1-docker.pkg.dev/$HOST_PROJECT/apps/dataflow-explorer:1
-
-gcloud iam service-accounts create "$SA" --project "$HOST_PROJECT"
-gcloud projects add-iam-policy-binding "$TARGET_PROJECT" --member="serviceAccount:$SA@$HOST_PROJECT.iam.gserviceaccount.com" --role=roles/dataflow.viewer
-gcloud projects add-iam-policy-binding "$TARGET_PROJECT" --member="serviceAccount:$SA@$HOST_PROJECT.iam.gserviceaccount.com" --role=roles/logging.viewer
-# Create the Artifact Registry repository and enable the required build/run APIs first.
-gcloud builds submit --project "$HOST_PROJECT" --tag "$IMAGE"
-gcloud run deploy dataflow-explorer --project "$HOST_PROJECT" --region "$REGION" \
-  --image "$IMAGE" --service-account "$SA@$HOST_PROJECT.iam.gserviceaccount.com" \
-  --set-env-vars "APP_ENV=nonprod,PROJECT_IDS=$TARGET_PROJECT" --no-allow-unauthenticated
+export REGISTRY=your-company.jfrog.io
+export IMAGE="$REGISTRY/docker-local/gcp-explorer:1.0.0"
+docker login "$REGISTRY"
+docker tag gcp-explorer:1.0.0 "$IMAGE"
+docker push "$IMAGE"
+# On a host with registry access:
+docker pull "$IMAGE"
+docker run -d --name gcp-explorer -p 8080:8080 \
+  -e GOOGLE_CLIENT_ID -e GOOGLE_CLIENT_SECRET \
+  -e SPRING_PROFILES_ACTIVE=prod -e SERVER_SERVLET_SESSION_COOKIE_SECURE=true "$IMAGE"
 ```
 
-For multiple project IDs in `gcloud --set-env-vars`, use an alternate delimiter (for example `^|^APP_ENV=prod|PROJECT_IDS=project-one,project-two`). Configure Cloud Run ingress and invoke permissions to match your access layer. Cloud Run IAM-protected services require authenticated requests; a plain browser navigation does not automatically supply a Cloud Run identity token. For a local authenticated tunnel, use `gcloud run services proxy dataflow-explorer --project "$HOST_PROJECT" --region "$REGION"` and open the URL it prints. See [Cloud Run authentication](https://cloud.google.com/run/docs/authenticating/overview).
+The last command assumes TLS terminates at a trusted HTTPS proxy. For Cloud Run or Kubernetes, configure the same image, secret-backed environment variables, port 8080, an HTTPS hostname and its exact OAuth redirect URI. `/actuator/health` is an unauthenticated liveness endpoint, not a check of Google API access. The default HTTP session and authorized clients are in memory: restarting or routing a user to another replica signs the user out. Use one instance or add a secure shared session store and appropriate session affinity before scaling. Only trust forwarded headers from your own ingress, protect session cookies, and limit access according to your organization’s security requirements.
 
-## API coverage and limits
+## API notes
 
-This app intentionally calls the read-only monitoring APIs: aggregated job list across regions, regional job details (`JOB_VIEW_ALL`), messages, metrics and job execution details, plus Cloud Logging entries. Raw responses are available in the detail panel. It does not launch, update, cancel, drain, or snapshot jobs, nor call template APIs. Execution details may be unavailable for some jobs; individual API failures are shown in the panel. Aggregated listing can report failed regions. Only warning-or-higher Dataflow messages and ERROR-or-higher logs are shown; logs may be excluded, routed elsewhere, expired, or inaccessible. The bounded page limit can truncate results. No automatic polling is performed.
-
-Run tests with `python -m unittest discover -s tests`. `/healthz` is a process liveness endpoint and does not check Google credentials or API connectivity.
+The `/api` routes require Google sign-in and use the current user's OAuth authorization. They cover project discovery and permission tests, Dataflow aggregated job list and job diagnostics, Spanner instance/database listing and read-only query execution, and BigQuery query submission/result pages. They are intentionally not a general-purpose proxy for all Google APIs. Consult [Dataflow API](https://cloud.google.com/dataflow/docs/reference/rest), [Spanner executeSql](https://cloud.google.com/spanner/docs/reference/rest/v1/projects.instances.databases.sessions/executeSql), and [BigQuery jobs.query](https://cloud.google.com/bigquery/docs/reference/rest/v2/jobs/query) for behavior and IAM requirements.

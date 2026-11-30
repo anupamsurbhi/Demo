@@ -1,0 +1,1 @@
+{"name":"gcp-explorer-ui","private":true,"version":"1.0.0","type":"module","scripts":{"build":"vite build"},"dependencies":{"react":"18.3.1","react-dom":"18.3.1"},"devDependencies":{"vite":"6.4.6"}}

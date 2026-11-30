@@ -1,0 +1,26 @@
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID}
+            client-secret: ${GOOGLE_CLIENT_SECRET}
+            scope: openid,profile,email,https://www.googleapis.com/auth/cloud-platform
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+explorer:
+  max-project-pages: ${MAX_PROJECT_PAGES:10}
+  max-query-rows: ${MAX_QUERY_ROWS:1000}
+  bigquery-maximum-bytes-billed: ${BIGQUERY_MAXIMUM_BYTES_BILLED:1000000000}
