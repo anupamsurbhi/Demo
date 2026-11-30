@@ -1,6 +1,11 @@
-# Local HTTP development. OAuth redirect: http://localhost:8080/login/oauth2/code/google
+# Local developer mode only: API requests use this machine's Application Default Credentials.
 server:
+  address: 127.0.0.1
   servlet:
     session:
       cookie:
         secure: false
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.oauth2.client.servlet.OAuth2ClientAutoConfiguration

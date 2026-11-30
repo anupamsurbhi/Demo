@@ -12,7 +12,7 @@ flowchart LR
     G -->|Signed-in user's OAuth token| API[Google Cloud REST APIs]
 ```
 
-Controllers handle HTTP routes and request validation. Services implement each module's Google API calls. `GoogleApi` obtains the current user's authorized client and sends those calls. Google Cloud IAM remains responsible for deciding whether the user can access a resource.
+Controllers handle HTTP routes and request validation. Services implement each module's Google API calls. `GoogleApi` uses a token provider to send those calls. The OAuth provider uses the signed-in user’s token; the local provider uses the developer’s Application Default Credentials. Google Cloud IAM remains responsible for deciding whether the user can access a resource.
 
 ## Java application files
 
@@ -35,8 +35,12 @@ File paths in the table are relative to `src/main/java/com/example/gcpexplorer/`
 | File | What it does and why it exists |
 | --- | --- |
 | `ExplorerApplication.java` | Starts Spring Boot and component scanning. It is the entry point for the executable JAR. |
+| `config/LocalSecurityConfig.java` | Enables the unauthenticated local-only profile with CSRF protection. Local mode uses the developer’s ADC, so it must not be exposed to others. |
 | `config/SecurityConfig.java` | Requires login for the UI and APIs, configures Google OAuth login, requests offline access, and enables CSRF protection. The health endpoint is public for liveness checks. |
 | `config/OAuthConfig.java` | Configures the authorized-client manager used to obtain and refresh Google access tokens when available. |
+| `client/GoogleAccessTokenProvider.java` | Defines the common token-provider interface used by the Google API client. |
+| `client/LocalAccessTokenProvider.java` | Loads and refreshes the local developer’s Application Default Credentials for Google API calls. |
+| `client/OAuthAccessTokenProvider.java` | Obtains and refreshes the signed-in user’s Google OAuth token in shared environments. |
 | `client/GoogleApi.java` | Sends Google REST requests with the signed-in user's OAuth access token. It centralizes authentication so module services do not manage tokens. |
 | `controller/ExplorerController.java` | Exposes shared `/api/session` and `/api/projects` endpoints. Session information and the CSRF token support the UI; project requests are delegated to `ProjectService`. |
 | `service/ProjectService.java` | Lists discoverable active projects and checks project-level IAM permissions to determine which modules to show. It also reports permission-check errors and pagination limits. |
@@ -69,7 +73,7 @@ File paths in the table are relative to `src/main/java/com/example/gcpexplorer/`
 | --- | --- |
 | `pom.xml` | Declares Java and Spring dependencies and orchestrates the Node installation, React build, tests, and executable JAR packaging. |
 | `src/main/resources/application.yaml` | Defines OAuth client environment variables, HTTP/session settings, and query/discovery limits. |
-| `src/main/resources/application-local.yaml` | Sets local-development session cookie behavior. |
+| `src/main/resources/application-local.yaml` | Enables localhost-only ADC mode and local session cookie behavior. |
 | `src/main/resources/application-nonprod.yaml` | Enables secure session cookies for an HTTPS nonproduction deployment. |
 | `src/main/resources/application-prod.yaml` | Enables secure session cookies for an HTTPS production deployment. |
 | `Dockerfile` | Builds the JAR in a Maven/JDK 21 stage and runs it as a non-root user in a JRE image. |

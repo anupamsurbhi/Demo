@@ -1,6 +1,6 @@
 # GCP Explorer
 
-A single Spring Boot application (Java 21, Maven, Lombok) serving an embedded React UI. Users sign in with Google, choose a project and explore Dataflow, Spanner and BigQuery using **their own Google identity and permissions**. Google OAuth access tokens stay on the server in the user's HTTP session; the browser never receives them. The app does not use a service account to access the user's Google Cloud resources.
+A single Spring Boot application (Java 21, Maven, Lombok) serving an embedded React UI. In the shared deployment users sign in with Google and use **their own Google identity and permissions**. The local profile instead uses the developer’s Application Default Credentials (ADC) without an OAuth client. Google access tokens stay on the backend; the browser never receives them.
 
 ```mermaid
 flowchart LR
@@ -22,6 +22,22 @@ For a file-by-file explanation of the backend, frontend, and build, see [CODE_GU
 - **Spanner:** select an instance and database and execute SQL in a **read-only** transaction. The first 100 instances and databases are shown; a warning appears if more are available. The API may reject particularly large single-response query results; use a SQL `LIMIT` to keep results manageable. The app displays at most `MAX_QUERY_ROWS` rows and indicates truncation.
 - **BigQuery:** run GoogleSQL in a selected location and view result pages. Queries can incur charges and can modify data when the signed-in user has permission; the app does not restrict statements to SELECT. `BIGQUERY_MAXIMUM_BYTES_BILLED` is sent as a query guardrail, subject to BigQuery's semantics. If a query is still running after the UI polling window, its job ID is displayed for investigation in Cloud Console; do not blindly resubmit it. BigQuery's job and dataset permissions apply.
 - **CSV:** downloads the **currently displayed page** only. More rows are flagged, and BigQuery has a Next page button. Structured values are serialized as JSON; spreadsheet formula prefixes are escaped. CSV is created in the browser and is not stored by the app.
+
+## Quick start: local mode without an OAuth client
+
+This mode is for a developer running a private copy on their own machine. It uses the credentials already created with `gcloud auth application-default login` and makes Google API calls as that account. The UI does not ask you to sign in. Local mode is unauthenticated and binds to `127.0.0.1` by default; **never use it for a shared server, container deployment, or expose its port to other people**. Anyone who can reach the local app can use the developer's Google Cloud permissions, including running BigQuery statements.
+
+Requirements: JDK 21 and Maven 3.9+ installed, plus the Google Cloud CLI and your project's IAM permissions.
+
+```bash
+gcloud auth application-default login
+# Only if quota configuration is required:
+# gcloud auth application-default set-quota-project YOUR_QUOTA_PROJECT
+mvn clean package
+java -jar target/gcp-explorer-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
+```
+
+Open http://localhost:8080. No `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is needed in this mode. ADC follows Google's standard credential search order; if `GOOGLE_APPLICATION_CREDENTIALS` is set, it can take precedence over your gcloud login. Restart the app if you change local credentials. If your account is missing projects, check Resource Manager discovery and IAM permissions described below.
 
 ## Prerequisites and Google OAuth setup
 
@@ -53,12 +69,12 @@ Configuration is in `src/main/resources/application.yaml` and can be overridden 
 | --- | --- | --- |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | required | Environment-specific OAuth client credentials |
 | `PORT` | `8080` | HTTP port |
-| `SPRING_PROFILES_ACTIVE` | none | Optional Spring profile such as `nonprod` or `prod` |
+| `SPRING_PROFILES_ACTIVE` | none | Use `local` for private ADC development, or `nonprod` / `prod` for OAuth |
 | `MAX_PROJECT_PAGES` | `10` | Maximum Resource Manager project pages to inspect |
 | `MAX_QUERY_ROWS` | `1000` | Maximum displayed rows per result page |
 | `BIGQUERY_MAXIMUM_BYTES_BILLED` | `1000000000` | BigQuery query bytes-billed limit |
 
-Built-in `application-local.yaml`, `application-nonprod.yaml`, and `application-prod.yaml` profiles set the session cookie for each environment. Activate the matching profile and override settings with external configuration using Spring Boot's standard configuration locations as needed. Use HTTPS and set `SERVER_SERVLET_SESSION_COOKIE_SECURE=true` in deployed environments. Reverse proxies must be trusted and configured to sanitize forwarded headers; the application uses forwarded headers to construct OAuth redirect URLs.
+The built-in `local` profile enables unauthenticated, localhost-only ADC mode. The `nonprod` and `prod` profiles retain OAuth and enable secure session cookies. Activate the matching profile and override settings with external configuration using Spring Boot's standard configuration locations as needed. Use HTTPS and set `SERVER_SERVLET_SESSION_COOKIE_SECURE=true` in deployed environments. Reverse proxies must be trusted and configured to sanitize forwarded headers; the application uses forwarded headers to construct OAuth redirect URLs.
 
 ## Docker and Artifactory
 
