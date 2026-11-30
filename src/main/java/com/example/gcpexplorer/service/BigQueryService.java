@@ -19,6 +19,20 @@ public class BigQueryService {
     @Value("${explorer.max-query-rows:1000}") private int maxRows;
     @Value("${explorer.bigquery-maximum-bytes-billed:1000000000}") private String maxBytes;
 
+    public Map<String, Object> listDatasets(Authentication user, String project, String pageToken) {
+        String url = BIGQUERY + ResourceNames.id(project) + "/datasets?maxResults=100" + (pageToken.isEmpty() ? "" : "&pageToken=" + ResourceNames.encode(pageToken));
+        return google.call(user, HttpMethod.GET, url, null);
+    }
+
+    public Map<String, Object> listTables(Authentication user, String project, String dataset, String pageToken) {
+        String url = BIGQUERY + ResourceNames.id(project) + "/datasets/" + ResourceNames.id(dataset) + "/tables?maxResults=100" + (pageToken.isEmpty() ? "" : "&pageToken=" + ResourceNames.encode(pageToken));
+        return google.call(user, HttpMethod.GET, url, null);
+    }
+
+    public Map<String, Object> dataset(Authentication user, String project, String dataset) {
+        return google.call(user, HttpMethod.GET, BIGQUERY + ResourceNames.id(project) + "/datasets/" + ResourceNames.id(dataset), null);
+    }
+
     public Map<String, Object> query(Authentication user, String project, QueryRequest request) {
         Map<String, Object> body = new HashMap<>(Map.of("query", request.sql(), "useLegacySql", false, "maxResults", maxRows, "timeoutMs", 10000, "maximumBytesBilled", maxBytes));
         if (request.location() != null && !request.location().isBlank()) body.put("location", ResourceNames.id(request.location()));

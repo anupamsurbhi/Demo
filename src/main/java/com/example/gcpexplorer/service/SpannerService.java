@@ -28,6 +28,15 @@ public class SpannerService {
         return google.call(user, HttpMethod.GET, SPANNER + ResourceNames.id(project) + "/instances/" + ResourceNames.id(instance) + "/databases?pageSize=100", null);
     }
 
+    public Map<String, Object> listTables(Authentication user, String project, String instance, String database) {
+        String url = SPANNER + ResourceNames.id(project) + "/instances/" + ResourceNames.id(instance) + "/databases/" + ResourceNames.id(database);
+        var metadata = google.call(user, HttpMethod.GET, url, null);
+        String dialect = Objects.toString(metadata.get("databaseDialect"), "GOOGLE_STANDARD_SQL");
+        String sql = "SELECT table_schema, table_name, table_type FROM information_schema.tables WHERE LOWER(table_schema) NOT IN ('information_schema', 'spanner_sys', 'pg_catalog', 'pg_toast') AND table_type IN ('BASE TABLE', 'VIEW') ORDER BY table_schema, table_name";
+        var result = query(user, project, new QueryRequest(sql, null, instance, database));
+        return Map.of("dialect", dialect, "rows", result.getOrDefault("rows", List.of()), "truncated", result.getOrDefault("truncated", false));
+    }
+
     public Map<String, Object> query(Authentication user, String project, QueryRequest request) {
         String base = SPANNER + ResourceNames.id(project) + "/instances/" + ResourceNames.id(request.instance()) + "/databases/" + ResourceNames.id(request.database());
         var session = google.call(user, HttpMethod.POST, base + "/sessions", Map.of());

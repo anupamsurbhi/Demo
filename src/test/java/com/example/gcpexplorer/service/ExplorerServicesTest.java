@@ -53,4 +53,23 @@ class ExplorerServicesTest {
             "query", "SELECT 1", "useLegacySql", false, "maxResults", 1000,
             "timeoutMs", 10000, "maximumBytesBilled", "1000000000", "location", "US")));
     }
+    @Test void dataflowUpdatesOnlyRunningStreamingJobs() {
+        var api = mock(GoogleApi.class);
+        var auth = mock(Authentication.class);
+        var service = new DataflowService(api);
+        when(api.call(eq(auth), eq(HttpMethod.GET), contains("JOB_VIEW_SUMMARY"), isNull()))
+            .thenReturn(Map.of("currentState", "JOB_STATE_FAILED", "type", "JOB_TYPE_STREAMING"))
+            .thenReturn(Map.of("currentState", "JOB_STATE_RUNNING", "type", "JOB_TYPE_STREAMING"));
+        assertThrows(IllegalArgumentException.class, () -> service.updateMaxWorkers(auth, "p", "us-central1", "job", 4));
+        verify(api, never()).call(eq(auth), eq(HttpMethod.PUT), anyString(), any());
+        service.updateMaxWorkers(auth, "p", "us-central1", "job", 4);
+        verify(api).call(eq(auth), eq(HttpMethod.PUT), contains("updateMask=runtime_updatable_params.max_num_workers"), eq(Map.of("runtimeUpdatableParams", Map.of("maxNumWorkers", 4))));
+    }
+
+    @Test void bigQueryTableListingEncodesPageToken() {
+        var api = mock(GoogleApi.class);
+        var auth = mock(Authentication.class);
+        new BigQueryService(api).listTables(auth, "p", "dataset", "next/+token");
+        verify(api).call(eq(auth), eq(HttpMethod.GET), contains("/datasets/dataset/tables?maxResults=100&pageToken=next%2F%2Btoken"), isNull());
+    }
 }

@@ -24,6 +24,11 @@ public class SpannerController {
         return spanner.listDatabases(user, project, instance);
     }
 
+    @GetMapping("/instances/{instance}/databases/{database}/tables")
+    public Map<String, Object> tables(Authentication user, @PathVariable String project, @PathVariable String instance, @PathVariable String database) {
+        return spanner.listTables(user, project, instance, database);
+    }
+
     @PostMapping("/query")
     public Map<String, Object> query(Authentication user, @PathVariable String project, @Valid @RequestBody QueryRequest request) {
         return spanner.query(user, project, request);

@@ -22,6 +22,16 @@ public class DataflowService {
         return google.call(user, HttpMethod.GET, url, null);
     }
 
+    public Map<String, Object> updateMaxWorkers(Authentication user, String project, String region, String job, int maxWorkers) {
+        if (maxWorkers < 1) throw new IllegalArgumentException("Maximum workers must be at least 1");
+        String url = DATAFLOW + ResourceNames.id(project) + "/locations/" + ResourceNames.id(region) + "/jobs/" + ResourceNames.id(job);
+        var current = google.call(user, HttpMethod.GET, url + "?view=JOB_VIEW_SUMMARY", null);
+        if (!"JOB_STATE_RUNNING".equals(current.get("currentState")) || !"JOB_TYPE_STREAMING".equals(current.get("type"))) {
+            throw new IllegalArgumentException("Worker limits can only be updated on running streaming jobs");
+        }
+        return google.call(user, HttpMethod.PUT, url + "?updateMask=runtime_updatable_params.max_num_workers", Map.of("runtimeUpdatableParams", Map.of("maxNumWorkers", maxWorkers)));
+    }
+
     public Map<String, Object> getJobDiagnostics(Authentication user, String project, String region, String job) {
         String url = DATAFLOW + ResourceNames.id(project) + "/locations/" + ResourceNames.id(region) + "/jobs/" + ResourceNames.id(job);
         Map<String, Object> result = new LinkedHashMap<>();

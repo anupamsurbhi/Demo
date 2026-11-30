@@ -44,12 +44,12 @@ File paths in the table are relative to `src/main/java/com/example/gcpexplorer/`
 | `client/GoogleApi.java` | Sends Google REST requests with the signed-in user's OAuth access token. It centralizes authentication so module services do not manage tokens. |
 | `controller/ExplorerController.java` | Exposes shared `/api/session` and `/api/projects` endpoints. Session information and the CSRF token support the UI; project requests are delegated to `ProjectService`. |
 | `service/ProjectService.java` | Lists discoverable active projects and checks project-level IAM permissions to determine which modules to show. It also reports permission-check errors and pagination limits. |
-| `controller/DataflowController.java` | Defines the Dataflow job-list and diagnostic HTTP endpoints and delegates them to the Dataflow service. |
-| `service/DataflowService.java` | Calls Dataflow for jobs, details, messages, metrics, and execution details, and Cloud Logging for error logs. It keeps independent diagnostic failures visible without losing the other sections. |
+| `controller/DataflowController.java` | Defines Dataflow job-list, diagnostic, and maximum-worker-update endpoints and delegates them to the Dataflow service. |
+| `service/DataflowService.java` | Calls Dataflow for jobs, details, messages, metrics, and execution details, and Cloud Logging for error logs. It keeps independent diagnostic failures visible, and checks job state and type before submitting a maximum-worker update. |
 | `controller/SpannerController.java` | Defines endpoints for listing instances and databases and submitting a query. It validates the query request before delegation. |
-| `service/SpannerService.java` | Lists Spanner resources and executes SQL in a read-only transaction. It opens and cleans up the temporary session and limits displayed results. |
+| `service/SpannerService.java` | Lists Spanner instances, databases, tables and views and executes SQL in a read-only transaction. It opens and cleans up the temporary session and limits displayed results. |
 | `controller/BigQueryController.java` | Defines endpoints to submit a query and retrieve a page of query results. |
-| `service/BigQueryService.java` | Calls BigQuery to execute GoogleSQL and retrieve result pages, applying the configured row and bytes-billed limits. |
+| `service/BigQueryService.java` | Lists BigQuery datasets and tables and calls BigQuery to execute GoogleSQL and retrieve result pages, applying the configured row and bytes-billed limits. |
 | `model/QueryRequest.java` | Defines the JSON fields accepted by both query endpoints and validates the SQL text. Each service uses only the fields relevant to it. |
 | `util/ResourceNames.java` | Validates Google resource identifiers before they are put into URL paths and encodes query parameters. It centralizes this safety check for all services. |
 | `exception/Errors.java` | Converts Google API and input-validation exceptions into JSON HTTP error responses that the UI can display. |
@@ -61,7 +61,7 @@ File paths in the table are relative to `src/main/java/com/example/gcpexplorer/`
 | File | What it does and why it exists |
 | --- | --- |
 | `frontend/index.html` | The HTML entry point containing the React root element and module script. Vite packages it into the application JAR. |
-| `frontend/src/main.jsx` | Creates the React application. It loads the signed-in session and project list, renders the three module screens, invokes backend endpoints, displays results and diagnostic errors, and downloads the displayed query rows as CSV. The CSRF token from the session is added to POST requests. |
+| `frontend/src/main.jsx` | Creates the React application. It loads the signed-in session and project list, renders the three module screens and Dataflow diagnostics drawer, browses tables, generates one-row SELECT statements, invokes backend endpoints, displays results and diagnostic errors, and downloads the displayed query rows as CSV. The CSRF token from the session is added to POST requests. |
 | `frontend/src/style.css` | Defines the dashboard's typography, responsive layout, cards, forms, tables, alerts, and buttons. |
 | `frontend/package.json` | Defines React and Vite dependencies and the frontend build command. |
 | `frontend/package-lock.json` | Locks the frontend dependency graph so `npm ci` installs consistent versions. |
